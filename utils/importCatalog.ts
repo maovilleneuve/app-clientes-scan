@@ -44,38 +44,53 @@ function rowToProduct(
   row: unknown[],
   headerIndexMap: Record<string, number>
 ): CatalogProduct | null {
-  const ean = toText(getCell(row, headerIndexMap, ["EAN"]));
-  const productDescription = toText(
-    getCell(row, headerIndexMap, ["PRODUCT DESCRIPTION"])
-  );
+  const eanRaw = getCell(row, headerIndexMap, ["EAN"]);
+  const ean =
+    eanRaw === null || eanRaw === undefined
+      ? ""
+      : String(eanRaw).trim().replace(/\.0$/, "");
+
+  const productDescriptionRaw = getCell(row, headerIndexMap, [
+    "PRODUCT DESCRIPTION",
+  ]);
+  const productDescription = toText(productDescriptionRaw) || "SIN DESCRIPCION";
+
   const productUrl =
     toText(getCell(row, headerIndexMap, ["PRODUCT URL"])) || null;
 
   const eanXDisplay = toNullableNumber(
     getCell(row, headerIndexMap, ["EAN X Display"])
   );
+
   const dun = toText(getCell(row, headerIndexMap, ["DUN"])) || null;
+
   const moq = toNullableNumber(getCell(row, headerIndexMap, ["MOQ"]));
+
   const undXDisplay = toNullableNumber(
     getCell(row, headerIndexMap, ["UND X Display"])
   );
+
   const undXMasterBox = toNullableNumber(
     getCell(row, headerIndexMap, ["UND X MASTER BOX"])
   );
+
   const tarifaExworksMadrid = toNullableNumber(
     getCell(row, headerIndexMap, ["TARIFA EXWORKS MADRID"])
   );
+
   const pvprMadrid = toNullableNumber(
     getCell(row, headerIndexMap, ["PVPR MADRID"])
   );
+
   const tarifaFobChina = toNullableNumber(
     getCell(row, headerIndexMap, ["TARIFA FOB CHINA"])
   );
+
   const pvprChina = toNullableNumber(
     getCell(row, headerIndexMap, ["PVPR CHINA"])
   );
 
-  if (!ean || !productDescription) return null;
+  if (!ean) return null;
 
   return {
     ean,
@@ -120,8 +135,13 @@ export async function importCatalogFromExcel() {
   });
 
   const workbook = XLSX.read(base64, { type: "base64" });
-  const firstSheetName = workbook.SheetNames[0];
-  const worksheet = workbook.Sheets[firstSheetName];
+
+  const preferredSheetName =
+    workbook.SheetNames.find((name) =>
+      name.toLowerCase().includes("catalog")
+    ) ?? workbook.SheetNames[0];
+
+  const worksheet = workbook.Sheets[preferredSheetName];
 
   const sheetAsRows = XLSX.utils.sheet_to_json<(string | number | null)[]>(
     worksheet,
@@ -142,8 +162,23 @@ export async function importCatalogFromExcel() {
     };
   }
 
-  const headerRow = sheetAsRows[0] ?? [];
-  const dataRows = sheetAsRows.slice(1);
+  const headerIndex = sheetAsRows.findIndex((row) =>
+    Array.isArray(row) &&
+    row.some((cell) => String(cell).trim().toUpperCase() === "EAN")
+  );
+
+  if (headerIndex === -1) {
+    return {
+      imported: 0,
+      skipped: 0,
+      canceled: false,
+      fileName: asset.name ?? null,
+      debugHeaders: [],
+    };
+  }
+
+  const headerRow = sheetAsRows[headerIndex] ?? [];
+  const dataRows = sheetAsRows.slice(headerIndex + 1);
 
   const headerIndexMap: Record<string, number> = {};
   headerRow.forEach((header, index) => {
@@ -155,10 +190,13 @@ export async function importCatalogFromExcel() {
 
   for (const row of dataRows) {
     const parsed = rowToProduct(row, headerIndexMap);
+
     if (!parsed) {
+      console.log("Fila omitida:", row);
       skipped += 1;
       continue;
     }
+
     products.push(parsed);
   }
 
